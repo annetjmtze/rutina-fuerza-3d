@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Rutina de Fuerza 3D — Adolfo Mtz</title>
-<meta name="claude:search" content="Rutina de fuerza interactiva en español para piernas y brazos con mancuernas y barra. Desde el inicio se abre cada uno de seis ejercicios; un maniquí 3D animado enseña la postura correcta y cada error común, y se marcan las series. Paisaje de montañas y lago en azul y ámbar, tarjetas redondeadas, letra grande ajustable y navegación paso a paso. También: entrenador, workout tracker, guía de ejercicios.">
+<meta name="claude:search" content="Rutina de fuerza interactiva en español para piernas y brazos con mancuernas y barra. Se divide de lunes a viernes, con el avance de cada día; un maniquí 3D animado enseña la postura correcta y los errores, y se marcan las series. Paisaje de montañas y lago en azul y ámbar, tarjetas redondeadas, letra grande ajustable y navegación paso a paso. También: entrenador, workout tracker, guía de ejercicios.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@1,500;1,600&display=swap">
 <script src="https://cdn.tailwindcss.com/3.4.16"></script>
@@ -24,6 +24,7 @@ button, a { touch-action: manipulation; cursor: pointer; }
 h1:focus { outline: none; box-shadow: none; }
 .ancho { max-width: 76rem; margin-inline: auto; padding-inline: clamp(16px, 3vw, 32px); }
 .tarjeta { background: #F8FAFC; border-radius: 1.75rem; box-shadow: 0 14px 40px rgba(15, 41, 66, .13); }
+.dias { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .titulo { font-size: 1.75rem; line-height: 1.15; font-weight: 600; letter-spacing: -.01em; }
 .boton-linea { min-height: 3.5rem; border: 2px solid #0F2942; border-radius: 2rem; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; padding-inline: 1.25rem; background: #F8FAFC; color: #0F2942; }
 .boton-linea:hover:not(:disabled) { background: #FFD166; }
@@ -131,7 +132,23 @@ const EJERCICIOS = [
       { id: 'bloqueo', zona: 'codos', cam: 62, t: 'Bloquear los codos de golpe', por: 'Subes con impulso y chocas contra el final del recorrido.', fix: 'Termina con los codos casi rectos y aprieta el tríceps un instante.', fases: [['Baja', 3, 0, 1], ['Pausa', .5, 1, 1], ['Sube', .4, 1, 0]] }
     ] }
 ];
-const TOTAL = EJERCICIOS.reduce((n, e) => n + e.series, 0);
+
+/* De lunes a viernes, alternando piernas y brazos para que cada grupo descanse un día entre sesiones.
+   Miércoles y jueves son suaves: menos series y menos peso. n = número de día en Date.getDay(). */
+const DIAS = [
+  { id: 'lunes', n: 1, nombre: 'Lunes', foco: 'Piernas', plan: [['goblet', 3], ['rdl', 3], ['zancada', 3]] },
+  { id: 'martes', n: 2, nombre: 'Martes', foco: 'Brazos', plan: [['press', 3], ['curl', 3], ['triceps', 3]] },
+  { id: 'miercoles', n: 3, nombre: 'Miércoles', foco: 'Piernas suave', plan: [['goblet', 2], ['rdl', 2], ['zancada', 2]],
+    nota: 'Hoy son menos series. Usa un poco menos de peso que el lunes.', peso: 'un poco menos que el lunes; debe sentirse cómodo de principio a fin' },
+  { id: 'jueves', n: 4, nombre: 'Jueves', foco: 'Brazos suave', plan: [['press', 2], ['curl', 2], ['triceps', 2]],
+    nota: 'Hoy son menos series. Usa un poco menos de peso que el martes.', peso: 'un poco menos que el martes; debe sentirse cómodo de principio a fin' },
+  { id: 'viernes', n: 5, nombre: 'Viernes', foco: 'Piernas', plan: [['goblet', 3], ['zancada', 3]],
+    nota: 'Dos ejercicios para cerrar la semana.' }
+];
+DIAS.forEach(d => {
+  d.lista = d.plan.map(([id, series]) => ({ ...EJERCICIOS.find(e => e.id === id), series, peso: d.peso, ruta: d.id + '-' + id }));
+  d.total = d.lista.reduce((n, e) => n + e.series, 0);
+});
 
 /* ───────── 2. Cinemática (sin dependencias; la usan el visor 3D y el de respaldo) ─────────
    Metros. x = izquierda de la figura, y = arriba, z = al frente. */
@@ -490,20 +507,32 @@ if (!window.React || !window.ReactDOM || !window.htm) {
   const { useState, useEffect, useRef } = React, html = htm.bind(React.createElement);
   const CLAVE = 'rutina-fuerza-3d-v1', quieto = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const FONDO = { __html: paisaje('f') }, FONDO_VISOR = { __html: paisaje('v') };
-  const vacio = () => Object.fromEntries(EJERCICIOS.map(e => [e.id, Array(e.series).fill(false)]));
+  const vacioDia = d => Object.fromEntries(d.lista.map(e => [e.id, Array(e.series).fill(false)]));
+  const vacio = () => Object.fromEntries(DIAS.map(d => [d.id, vacioDia(d)]));
+  const lunesDeHoy = () => { const f = new Date(); f.setDate(f.getDate() - (f.getDay() + 6) % 7); return [f.getFullYear(), f.getMonth() + 1, f.getDate()].join('-'); };
+  const hoy = DIAS.find(d => d.n === new Date().getDay());
   const leer = () => {
-    const base = { sel: 'goblet', hechas: vacio(), letra: 0 };
+    const base = { dia: hoy ? hoy.id : 'lunes', hechas: vacio(), letra: 0 };
     try {
       const g = JSON.parse(localStorage.getItem(CLAVE)) || {};
-      if (EJERCICIOS.some(e => e.id === g.sel)) base.sel = g.sel;
       if ([0, 1, 2].includes(g.letra)) base.letra = g.letra;
-      EJERCICIOS.forEach(e => { const h = g.hechas && g.hechas[e.id]; if (Array.isArray(h)) base.hechas[e.id] = base.hechas[e.id].map((_, i) => !!h[i]); });
+      if (g.semana && g.semana !== lunesDeHoy()) return base; // semana nueva: todo empieza en cero
+      const h = g.hechas || {};
+      DIAS.forEach(d => d.lista.forEach(e => {
+        // Los avances guardados antes de separar por días pasan al lunes y al martes
+        const v = g.semana ? (h[d.id] || {})[e.id] : d.n < 3 && h[e.id];
+        if (Array.isArray(v)) base.hechas[d.id][e.id] = base.hechas[d.id][e.id].map((_, i) => !!v[i]);
+      }));
     } catch (x) { /* sin almacenamiento: la sesión vive solo en la página */ }
     return base;
   };
   const cuenta = a => a.filter(Boolean).length;
   const seg = s => s.toString().replace('.', ',') + ' s';
-  const ruta = () => { const h = location.hash.slice(1); return EJERCICIOS.some(e => e.id === h) ? h : ''; };
+  const ruta = () => { // '#lunes-goblet'; también acepta los enlaces antiguos '#goblet'
+    const h = location.hash.slice(1);
+    for (const d of DIAS) for (const e of d.lista) if (e.ruta === h || e.id === h) return { d, e };
+    return null;
+  };
 
   const TRAZOS = {
     casa: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', sig: 'M5 12h14M13 6l6 6-6 6', ant: 'M19 12H5M11 6l-6 6 6 6', bien: 'M5 12.5l5 5L19.5 7',
@@ -611,24 +640,32 @@ if (!window.React || !window.ReactDOM || !window.htm) {
   }
 
   const Reinicio = ({ s }) => html`<button id="reiniciar" type="button" disabled=${!s.total && !s.previas} onClick=${s.reiniciar}
-    className="boton-linea mt-4 w-full">${s.previas ? 'Deshacer reinicio' : 'Reiniciar sesión'}</button>`;
+    className="boton-linea mt-4 w-full">${s.previas ? 'Deshacer reinicio' : 'Reiniciar ' + s.dia.nombre.toLowerCase()}</button>`;
 
   /* Pantalla 1: inicio */
   function Inicio({ s }) {
-    const pend = e => cuenta(s.hechas[e.id]) < e.series;
-    const act = EJERCICIOS.find(e => e.id === s.sel), sig = s.total ? (pend(act) ? act : EJERCICIOS.find(pend)) : EJERCICIOS[0];
+    const sig = s.lista.find(e => cuenta(s.hechas[e.id]) < e.series), otro = DIAS.find(d => d.n > s.dia.n);
     return html`<main>
       <div className="ancho grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,.95fr)] items-center pt-4 pb-8 sm:pb-12">
         <div>
           <h1 tabIndex="-1" className="text-[2.25rem] sm:text-[3rem] font-semibold leading-[1.05] tracking-tight">Rutina de Fuerza 3D <span className="sr-only">—</span><em className="block font-serifa font-medium text-azul mt-1">Adolfo Mtz</em></h1>
-          <p className="mt-5 text-xl leading-relaxed max-w-[32rem]">Seis ejercicios para mantener fuertes y estables tus piernas y brazos. Hecha para 65 años, buena salud y buena movilidad.</p>
-          ${sig ? html`<a id="empezar" href=${'#' + sig.id} className="mt-7 inline-flex items-center justify-center gap-3 min-h-[4rem] px-8 rounded-full bg-navy text-white font-semibold text-xl hover:bg-azul">${s.total ? 'Continuar: ' + sig.corto : 'Empezar rutina'}<${Icono} n="sig"/></a>`
-            : html`<p className="mt-7 tarjeta p-5 max-w-[32rem]" role="status"><b>Sesión completa.</b> Camina unos minutos y estira suave antes de terminar.</p>`}
+          <p className="mt-5 text-xl leading-relaxed max-w-[32rem]">De lunes a viernes, una sesión corta para mantener fuertes y estables tus piernas y brazos. Hecha para 65 años, buena salud y buena movilidad.</p>
+          ${sig ? html`<a id="empezar" href=${'#' + sig.ruta} className="mt-7 inline-flex items-center justify-center gap-3 min-h-[4rem] px-8 rounded-full bg-navy text-white font-semibold text-xl hover:bg-azul">${s.total ? 'Continuar: ' + sig.corto : 'Empezar el ' + s.dia.nombre.toLowerCase()}<${Icono} n="sig"/></a>`
+            : html`<p className="mt-7 tarjeta p-5 max-w-[32rem]" role="status"><b>${s.dia.nombre} completo.</b> Camina unos minutos y estira suave. ${otro ? 'Sigue el ' + otro.nombre.toLowerCase() + '.' : 'Descansa hasta el lunes.'}</p>`}
         </div>
         <${Portada} />
       </div>
 
       <div className="ancho grid gap-6 pb-12">
+        <section className="tarjeta p-5 sm:p-7" aria-labelledby="t-dias">
+          <h2 id="t-dias" className="titulo">Elige el día</h2>
+          <div className="mt-4 dias grid gap-3">${DIAS.map(d => { const on = d === s.dia, n = s.hechasDe(d), ok = n === d.total; return html`<button key=${d.id} id=${'dia-' + d.id} type="button" aria-pressed=${on} onClick=${() => s.setDia(d.id)}
+            className=${'rounded-3xl border-2 p-4 text-left flex items-center gap-3 ' + (on ? 'bg-navy border-navy text-white' : 'bg-white border-slate-500 hover:border-navy hover:bg-sky-50')}>
+            <span className="flex-1 leading-snug"><b className="block text-2xl leading-tight">${d.nombre}</b><span className="block">${d === hoy ? 'Hoy: ' + d.foco.toLowerCase() : d.foco}</span><span className=${'block font-semibold ' + (on ? 'text-miel' : 'text-azul')}>${ok ? 'Completo' : `${n} de ${d.total} series`}</span></span>
+            ${on && html`<span className="w-8 h-8 shrink-0 self-start rounded-full bg-miel text-navy grid place-items-center"><${Icono} n="bien" t="20"/></span>`}</button>`; })}</div>
+          <p className="mt-4">El sábado y el domingo descansas de las pesas. Caminar está bien. Si un día amaneces muy cansado o adolorido, sáltalo. Cada lunes el avance empieza en cero.</p>
+        </section>
+
         <section className="tarjeta p-5 sm:p-7" aria-labelledby="t-seg">
           <h2 id="t-seg" className="titulo">Antes de empezar</h2>
           <ul className="mt-4 grid gap-5 md:grid-cols-3">
@@ -639,11 +676,12 @@ if (!window.React || !window.ReactDOM || !window.htm) {
 
         <div className="grid gap-6 items-start lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <section className="tarjeta p-5 sm:p-7" aria-labelledby="t-plan">
-            <h2 id="t-plan" className="titulo">Tu plan de hoy</h2>
-            ${['Piernas', 'Brazos'].map(g => html`<div key=${g}><h3 className="mt-5 mb-2 text-xl font-semibold text-azul">${g}</h3>
-              <ul className="grid gap-3">${EJERCICIOS.filter(e => e.grupo === g).map(e => {
+            <h2 id="t-plan" className="titulo">Plan del ${s.dia.nombre.toLowerCase()}</h2>
+            ${s.dia.nota && html`<p className="mt-2">${s.dia.nota}</p>`}
+            ${['Piernas', 'Brazos'].filter(g => s.lista.some(e => e.grupo === g)).map(g => html`<div key=${g}><h3 className="mt-5 mb-2 text-xl font-semibold text-azul">${g}</h3>
+              <ul className="grid gap-3">${s.lista.filter(e => e.grupo === g).map(e => {
                 const n = cuenta(s.hechas[e.id]), ok = n === e.series;
-                return html`<li key=${e.id}><a id=${'ej-' + e.id} href=${'#' + e.id} className="flex items-center gap-3 rounded-3xl bg-white border-2 border-slate-500 p-4 hover:border-navy hover:bg-sky-50">
+                return html`<li key=${e.id}><a id=${'ej-' + e.id} href=${'#' + e.ruta} className="flex items-center gap-3 rounded-3xl bg-white border-2 border-slate-500 p-4 hover:border-navy hover:bg-sky-50">
                   <span className="flex-1"><b className="block text-xl leading-tight">${e.corto}</b><span className="block mt-1 leading-snug">${e.series} series de ${e.reps}${e.porLado ? ' por pierna' : ''}</span>
                   <span className="block leading-snug font-semibold text-azul">${ok ? 'Completa' : n ? `${n} de ${e.series} hechas` : ''}</span></span>
                   <span className=${'w-14 h-14 shrink-0 rounded-full grid place-items-center ' + (ok ? 'bg-ambar text-navy' : 'bg-navy text-white')}><${Icono} n=${ok ? 'bien' : 'sig'}/></span></a></li>`;
@@ -651,9 +689,9 @@ if (!window.React || !window.ReactDOM || !window.htm) {
           </section>
 
           <section className="rounded-[1.75rem] bg-navy text-white p-5 sm:p-7 shadow-xl" aria-labelledby="t-av">
-            <h2 id="t-av" className="titulo">Tu avance</h2>
-            <p className="mt-3 flex items-center gap-4"><b className="text-6xl font-semibold leading-none tabular-nums text-miel">${s.total}</b><span className="leading-snug">de ${TOTAL} series<br/>hechas hoy</span></p>
-            <ul className="mt-6 grid gap-4">${EJERCICIOS.map(e => { const n = cuenta(s.hechas[e.id]); return html`<li key=${e.id}>
+            <h2 id="t-av" className="titulo">Avance del ${s.dia.nombre.toLowerCase()}</h2>
+            <p className="mt-3 flex items-center gap-4"><b className="text-6xl font-semibold leading-none tabular-nums text-miel">${s.total}</b><span className="leading-snug">de ${s.dia.total} series<br/>hechas</span></p>
+            <ul className="mt-6 grid gap-4">${s.lista.map(e => { const n = cuenta(s.hechas[e.id]); return html`<li key=${e.id}>
               <span className="flex justify-between leading-tight"><span>${e.corto}</span><span className="tabular-nums">${n} de ${e.series}</span></span>
               <span className="mt-1.5 flex gap-1.5" aria-hidden="true">${s.hechas[e.id].map((_, i) => html`<i key=${i} className=${'flex-1 h-3 rounded-full border-2 ' + (i < n ? 'bg-ambar border-ambar' : 'border-sky-200/70')}></i>`)}</span></li>`; })}</ul>
             <div className="oscuro"><${Reinicio} s=${s} /></div>
@@ -666,15 +704,15 @@ if (!window.React || !window.ReactDOM || !window.htm) {
   /* Pantalla 2: un ejercicio */
   function Ejercicio({ ex, s }) {
     const [iErr, setIErr] = useState(-1), [play, setPlay] = useState(!quieto), [pausa, setPausa] = useState(null), [giro, setGiro] = useState({ az: ex.cam }), visor = useRef(null);
-    const err = iErr >= 0 ? ex.errores[iErr] : null, pos = EJERCICIOS.indexOf(ex), ant = EJERCICIOS[pos - 1], sig = EJERCICIOS[pos + 1], hechas = s.hechas[ex.id];
+    const err = iErr >= 0 ? ex.errores[iErr] : null, pos = s.lista.indexOf(ex), ant = s.lista[pos - 1], sig = s.lista[pos + 1], hechas = s.hechas[ex.id];
     const ver = i => { setIErr(i); setGiro({ az: i < 0 ? ex.cam : ex.errores[i].cam }); };
     const marcar = i => {
       const nuevo = !hechas[i]; s.marcar(ex.id, i, nuevo);
-      setPausa(nuevo && s.total + 1 < TOTAL ? { fin: Date.now() + ex.descanso * 1000 } : null);
+      setPausa(nuevo && s.total + 1 < s.dia.total ? { fin: Date.now() + ex.descanso * 1000 } : null);
     };
     return html`<main className="ancho pb-12">
       <div className="pt-4 pb-6">
-        <p className="text-xl font-semibold">Ejercicio ${pos + 1} de ${EJERCICIOS.length}, ${ex.grupo.toLowerCase()}</p>
+        <p className="text-xl font-semibold">${s.dia.nombre}, ejercicio ${pos + 1} de ${s.lista.length}</p>
         <h1 tabIndex="-1" className="mt-1 text-[2.2rem] sm:text-[2.9rem] font-semibold leading-[1.08] tracking-tight text-balance">${ex.nombre}</h1>
       </div>
 
@@ -707,7 +745,7 @@ if (!window.React || !window.ReactDOM || !window.htm) {
             <dl className="mt-5 grid gap-2">
               <div><dt className="inline font-bold">Ritmo: </dt><dd className="inline">${ex.fases.map(f => seg(f[1]) + ' ' + { Baja: 'bajando', Pausa: 'de pausa', Sube: 'subiendo' }[f[0]]).join(', ')}</dd></div>
               <div><dt className="inline font-bold">Equipo: </dt><dd className="inline">${ex.equipo}</dd></div>
-              <div><dt className="inline font-bold">Peso: </dt><dd className="inline">termina cada serie sintiendo que podrías hacer 2 o 3 repeticiones más</dd></div>
+              <div><dt className="inline font-bold">Peso: </dt><dd className="inline">${ex.peso || 'termina cada serie sintiendo que podrías hacer 2 o 3 repeticiones más'}</dd></div>
             </dl>
             <p className="mt-6 mb-3 font-bold text-xl">Toca cada serie al terminarla</p>
             <div className="grid gap-3">
@@ -717,7 +755,7 @@ if (!window.React || !window.ReactDOM || !window.htm) {
                 <span className="leading-snug"><b className="text-xl">Serie ${i + 1}</b><span className="block">${h ? 'Hecha' : `${ex.reps} ${ex.porLado ? 'por pierna' : 'repeticiones'}`}</span></span></button>`)}
             </div>
             ${pausa && html`<${Descanso} fin=${pausa.fin} cerrar=${() => setPausa(null)} />`}
-            ${s.total === TOTAL && html`<p className="mt-4 rounded-3xl bg-miel p-5" role="status"><b>Sesión completa.</b> Camina unos minutos y estira suave antes de terminar.</p>`}
+            ${s.total === s.dia.total && html`<p className="mt-4 rounded-3xl bg-miel p-5" role="status"><b>${s.dia.nombre} completo.</b> Camina unos minutos y estira suave antes de terminar.</p>`}
             <${Reinicio} s=${{ ...s, reiniciar: () => { setPausa(null); s.reiniciar(); } }} />
           </section>
 
@@ -739,29 +777,32 @@ if (!window.React || !window.ReactDOM || !window.htm) {
       </div>
 
       <nav className="mt-8 grid gap-3 sm:grid-cols-2" aria-label="Cambiar de ejercicio">
-        <a href=${'#' + (ant ? ant.id : 'inicio')} className="boton-linea order-2 sm:order-1 gap-3"><${Icono} n="ant"/>${ant ? 'Anterior: ' + ant.corto : 'Volver al inicio'}</a>
-        <a id="siguiente" href=${'#' + (sig ? sig.id : 'inicio')} className="order-1 sm:order-2 min-h-[4rem] px-5 rounded-full bg-ambar hover:bg-miel font-bold text-xl flex items-center justify-center gap-3">${sig ? 'Siguiente: ' + sig.corto : 'Terminar'}<${Icono} n="sig"/></a>
+        <a href=${'#' + (ant ? ant.ruta : 'inicio')} className="boton-linea order-2 sm:order-1 gap-3"><${Icono} n="ant"/>${ant ? 'Anterior: ' + ant.corto : 'Volver al inicio'}</a>
+        <a id="siguiente" href=${'#' + (sig ? sig.ruta : 'inicio')} className="order-1 sm:order-2 min-h-[4rem] px-5 rounded-full bg-ambar hover:bg-miel font-bold text-xl flex items-center justify-center gap-3">${sig ? 'Siguiente: ' + sig.corto : 'Terminar'}<${Icono} n="sig"/></a>
       </nav>
     </main>`;
   }
 
   function App() {
     const [ini] = useState(leer), [donde, setDonde] = useState(ruta), primera = useRef(true);
-    const [sel, setSel] = useState(ini.sel), [hechas, setHechas] = useState(ini.hechas), [previas, setPrevias] = useState(null), [vel, setVel] = useState(1), [letra, setLetra] = useState(ini.letra);
+    const [idDia, setIdDia] = useState(donde ? donde.d.id : ini.dia), [hechas, setHechas] = useState(ini.hechas), [previas, setPrevias] = useState(null), [vel, setVel] = useState(1), [letra, setLetra] = useState(ini.letra);
     useEffect(() => { const f = () => setDonde(ruta()); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
     useEffect(() => {
-      if (donde) setSel(donde);
+      if (donde) setIdDia(donde.d.id);
       if (primera.current) { primera.current = false; return; }
       window.scrollTo(0, 0); const t = document.querySelector('main h1'); if (t) t.focus({ preventScroll: true });
-    }, [donde]);
+    }, [donde && donde.e.ruta]);
     useEffect(() => { document.documentElement.style.fontSize = [100, 120, 140][letra] + '%'; }, [letra]);
-    useEffect(() => { try { localStorage.setItem(CLAVE, JSON.stringify({ sel, hechas, letra })); } catch (x) { /* sin almacenamiento */ } }, [sel, hechas, letra]);
+    useEffect(() => { try { localStorage.setItem(CLAVE, JSON.stringify({ semana: lunesDeHoy(), hechas, letra })); } catch (x) { /* sin almacenamiento */ } }, [hechas, letra]);
+    const dia = donde ? donde.d : DIAS.find(d => d.id === idDia), ex = donde && donde.e;
+    const hechasDe = d => d.lista.reduce((n, e) => n + cuenta(hechas[d.id][e.id]), 0);
+    const cambia = v => setHechas(h => ({ ...h, [dia.id]: v(h[dia.id]) }));
     const s = {
-      sel, hechas, previas, vel, setVel, total: EJERCICIOS.reduce((n, e) => n + cuenta(hechas[e.id]), 0),
-      marcar: (id, i, v) => { setHechas(h => ({ ...h, [id]: h[id].map((x, k) => k === i ? v : x) })); setPrevias(null); },
-      reiniciar: () => { if (previas) { setHechas(previas); setPrevias(null); } else { setPrevias(hechas); setHechas(vacio()); } }
+      dia, lista: dia.lista, hechas: hechas[dia.id], hechasDe, total: hechasDe(dia), vel, setVel,
+      previas: previas && previas.dia === dia.id ? previas.v : null, setDia: setIdDia,
+      marcar: (id, i, v) => { cambia(h => ({ ...h, [id]: h[id].map((x, k) => k === i ? v : x) })); setPrevias(null); },
+      reiniciar: () => { if (s.previas) { cambia(() => s.previas); setPrevias(null); } else { setPrevias({ dia: dia.id, v: s.hechas }); cambia(() => vacioDia(dia)); } }
     };
-    const ex = EJERCICIOS.find(e => e.id === donde);
     return html`<div className="relative">
       <div className="fondo absolute inset-x-0 top-0 overflow-hidden" style=${{ height: ex ? '46rem' : '58rem' }} dangerouslySetInnerHTML=${FONDO}></div>
       <div className="relative">
@@ -773,7 +814,7 @@ if (!window.React || !window.ReactDOM || !window.htm) {
               className=${'w-[48px] h-[48px] rounded-full font-bold leading-none ' + (letra === i ? 'bg-navy text-white' : 'hover:bg-miel')} style=${{ fontSize: [18, 23, 28][i] }}>A</button>`)}
           </div>
         </header>
-        ${ex ? html`<${Ejercicio} key=${ex.id} ex=${ex} s=${s} />` : html`<${Inicio} s=${s} />`}
+        ${ex ? html`<${Ejercicio} key=${ex.ruta} ex=${ex} s=${s} />` : html`<${Inicio} s=${s} />`}
       </div>
     </div>`;
   }
